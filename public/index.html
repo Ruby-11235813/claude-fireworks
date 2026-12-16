@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>放你自己的煙火</title><link rel="icon" href="data:,"><meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap"><link rel="stylesheet" href="/app.css">
+<style>
+header{padding:34px 20px 26px;text-align:center;background:radial-gradient(circle at 50% 0,#3a2a22,var(--night) 70%)}
+header svg{width:150px;display:block;margin:0 auto 10px}h1{font-size:clamp(32px,9vw,50px)}header p{margin-top:10px;font-size:17px}
+main{max-width:1100px;margin:auto;padding:0 16px 110px}
+form{background:var(--clay);color:var(--ink);border-radius:10px;padding:20px;display:grid;gap:14px;max-width:560px;margin:0 auto 34px}
+label{display:grid;gap:4px;font-weight:700}summary{cursor:pointer;padding:10px 0;font-weight:700}details label{margin-top:10px}textarea{font:14px/1.5 ui-monospace,monospace;resize:vertical}input,textarea{width:100%;min-height:46px;padding:8px 12px;border:2px solid var(--ink);border-radius:6px;background:#fff;color:var(--ink)}
+form button{background:var(--ink);color:var(--ivory)}form .plain{background:transparent;color:var(--ink)}
+small{font-weight:400;font-size:14px}h2{font-size:26px;margin:0 0 14px}
+#bar{position:fixed;inset:auto 0 0;color:var(--ink);background:var(--clay);padding:14px 16px calc(14px + env(safe-area-inset-bottom));text-align:center;font-weight:700;font-size:18px}
+</style></head><body>
+<header><svg viewBox="0 0 160 100" aria-hidden="true"><g id="b" stroke-linecap="round"></g></svg><h1>放你自己的煙火</h1><p id="lead">連線中</p></header>
+<main><form id="f" hidden>
+<h2 id="ft">投稿你的作品</h2>
+<label>作品名稱<input id="title" maxlength="30" required></label>
+<label>你的名字或暱稱<input id="name" maxlength="20" required autocomplete="nickname"></label>
+<label>作品檔案<input id="file" type="file" accept=".html,.htm,text/html,image/*"><small>HTML 檔或圖片都可以。</small><small>還沒有檔案？跟 Claude 說「幫我做成一個 HTML 檔」。</small></label>
+<details><summary>沒有檔案，改貼程式碼或連結</summary>
+<label>貼上 HTML 程式碼<textarea id="code" rows="5" spellcheck="false" autocapitalize="off"></textarea></label>
+<label>公開連結<input id="link" type="url" maxlength="500" placeholder="https://"></label></details>
+<button id="send">送出作品</button><button id="del" type="button" class="plain" hidden>撤回作品</button></form>
+<h2 id="gt" hidden>現場作品</h2><section class="grid" id="g"></section></main>
+<div id="bar" role="status" hidden></div>
+<script src="/common.js"></script><script>{
+let me; try { me = localStorage.me ||= crypto.randomUUID() } catch { me = crypto.randomUUID() }
+const call = (p, o = {}) => api(p, { ...o, headers: { 'x-me': me } });
+const LEAD = { submit: '把你今晚做的作品放上來。', vote: '選出你最喜歡的三件。', closed: '投票結束，請看大螢幕。', done: '今晚的煙火，都在這裡。' };
+$('#b').innerHTML = [14, 27, 40].map((q, r) => Array.from({ length: 16 }, (_, i) => { const a = (i + r / 2) / 16 * 6.283, x = Math.cos(a), y = Math.sin(a);
+  return `<path stroke="${r == 1 ? '#faf9f5' : '#d97757'}" stroke-width="${4 - r * .7}" d="M${80 + x * (q - 8)} ${50 + y * (q - 8)}L${80 + x * q} ${50 + y * q}"/>` }).join('')).join('');
+let last = '', filled = false, note;
+const say = m => { clearTimeout(note); $('#bar').hidden = false; $('#bar').textContent = m; note = setTimeout(() => { last = ''; load() }, 3500) };
+function draw(s) {
+  $('#lead').textContent = LEAD[s.phase];
+  const mine = s.entries.find(e => e.mine);
+  $('#f').hidden = s.phase !== 'submit'; $('#del').hidden = !mine;
+  $('#ft').textContent = mine ? '修改你的作品' : '投稿你的作品'; $('#send').textContent = mine ? '更新作品' : '送出作品';
+  if (mine && !filled) { for (const k of ['title', 'name', 'link']) $('#' + k).value = mine[k] } filled ||= !!mine;
+  $('#gt').hidden = !s.entries.length;
+  const list = s.phase === 'done' ? [...s.entries].sort((a, b) => b.votes - a.votes) : s.entries;
+  $('#g').replaceChildren(...list.map(e => {
+    if (s.phase === 'done') return card(e, el('strong', { textContent: e.votes + ' 票' }));
+    if (s.phase !== 'vote') return card(e, ...(e.mine ? [el('strong', { textContent: '這是你的作品' })] : []));
+    const b = el('button', { textContent: e.mine ? '這是你的作品' : e.voted ? '已投，點一下收回' : '投它一票', className: e.voted ? 'on' : '', disabled: e.mine || (!e.voted && !s.left) });
+    b.onclick = async () => { b.disabled = true; try { await call('vote', { method: 'POST', body: { id: e.id, on: !e.voted } }); await load() } catch (x) { say(x.message) } };
+    return card(e, b) }));
+  $('#bar').hidden = s.phase !== 'vote'; $('#bar').textContent = s.left ? `你還有 ${s.left} 票` : '三票都投完了，謝謝你';
+}
+async function load() { try { const s = await call('state'), k = JSON.stringify(s); if (k !== last) { last = k; draw(s) } } catch (x) { if (!last) $('#lead').textContent = '連線不穩，正在重試。' } }
+async function shrink(file) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+  const c = el('canvas', { width: bmp.width * k, height: bmp.height * k }), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+  let d, q = .85; do { d = c.toDataURL('image/jpeg', q).split(',')[1]; q -= .15 } while (d.length > 900000 && q > .2); return d;
+}
+$('#f').onsubmit = async ev => { ev.preventDefault(); $('#send').disabled = true;
+  try { const body = { title: $('#title').value, name: $('#name').value, link: $('#link').value }, file = $('#file').files[0];
+    if ($('#code').value.trim()) body.html = $('#code').value;
+    if (file && (/\.html?$/i.test(file.name) || file.type === 'text/html')) body.html = await file.text();
+    else if (file && !file.type.startsWith('image/')) throw new Error('只收 HTML 檔或圖片');
+    else if (file) body.img = await shrink(file).catch(() => { throw new Error('這張圖讀不到，換一張 PNG 或 JPG') });
+    await call('entry', { method: 'POST', body }); $('#file').value = $('#code').value = ''; await load(); say('收到了，你的作品已經上牆') }
+  catch (x) { say(x.message) } $('#send').disabled = false };
+$('#del').onclick = async () => { try { await call('entry', { method: 'DELETE' }); $('#f').reset(); filled = false; await load(); say('作品已撤回') } catch (x) { say(x.message) } };
+load(); setInterval(() => document.hidden || load(), 10000); document.addEventListener('visibilitychange', () => document.hidden || load());
+}</script></body></html>

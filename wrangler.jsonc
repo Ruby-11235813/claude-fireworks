@@ -1,0 +1,8 @@
+{
+  "name": "claude-fireworks",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./public" },
+  // database_id 在部署時由 wrangler d1 create 產生後換掉
+  "d1_databases": [{ "binding": "DB", "database_name": "claude-fireworks", "database_id": "local-only" }]
+}
